@@ -278,6 +278,35 @@ For both `engineConfig` and `decoderConfig`, multi-node deployments are supporte
 | `worker.size`   | Number of worker pod instances                                    |
 | `worker.runner` | Container specification for worker nodes                          |
 
+##### Restricting the size of a MultiNode replica
+
+By default, an InferenceService can override the runtime's `worker.size`.
+If an engine supports only four nodes per replica, declare that limit on the
+runtime alongside the deployment mode.
+
+```yaml
+spec:
+  engineConfig:
+    annotations:
+      ome.io/deploymentMode: MultiNode
+      runtime.ome.io/supported-nodes-per-replica: "4"
+    leader: {}
+    worker:
+      size: 3
+```
+
+OME counts one leader plus the workers in **one replica**. With eight GPUs
+per node, this example accepts three workers (32 GPUs) and rejects one worker
+(16 GPUs), even when the service requests two replicas. Automatic selection
+skips incompatible runtimes before ranking. Naming the runtime explicitly
+also enforces the limit.
+
+Use `"2,4"` to allow either two or four nodes. Set the annotation separately
+on `decoderConfig` if a MultiNode decoder has its own limit. The service's
+`worker.size` takes precedence over the runtime default. For a constrained
+role, specify the size in one of those two places so OME can check it during
+selection, before operator defaults apply. Omit the annotation to keep the
+existing behavior.
 
 >**Note:** `ClusterServingRuntime` support the use of template variables of the form `{{.Variable}}` inside the container spec. These should map to fields inside an
 InferenceService's [metadata object](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#ObjectMeta). The primary use of this is for passing in

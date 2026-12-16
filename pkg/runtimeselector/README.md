@@ -98,6 +98,10 @@ type RuntimeScorer interface {
 
 2. **Filter Compatible Runtimes**
    - Skip disabled runtimes
+   - Check each MultiNode engine or decoder against the runtime's optional
+     `runtime.ome.io/supported-nodes-per-replica` annotation. The count is
+     one leader plus `worker.size` for that role. Named runtimes must also
+     satisfy this constraint.
    - Check accelerator class compatibility (if required)
    - Check model format compatibility
    - Verify model size is within supported range

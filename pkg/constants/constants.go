@@ -131,6 +131,10 @@ var (
 	RuntimeObservabilityProfileAnnotationKey = "runtime.ome.io/observability-profile"
 	RuntimeObservabilityPortAnnotationKey    = "runtime.ome.io/observability-port"
 
+	// RuntimeSupportedNodesPerReplica restricts the leader plus worker count
+	// of one MultiNode engine or decoder replica.
+	RuntimeSupportedNodesPerReplica = "runtime.ome.io/supported-nodes-per-replica"
+
 	// ServingRuntime inheritance + profile marker.
 	RuntimeProfileAnnotationKey     = OMEAPIGroupName + "/runtime-profile"
 	RuntimeInheritFromAnnotationKey = OMEAPIGroupName + "/inherit-from"

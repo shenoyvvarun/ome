@@ -92,6 +92,66 @@ func TestAutomaticSelectionRespectsInheritanceDepth(t *testing.T) {
 	}
 }
 
+func TestMultiNodeRuntimeSelection(t *testing.T) {
+	model := &v1beta1.BaseModelSpec{ModelFormat: v1beta1.ModelFormat{Name: "example"}}
+	const class = "nvidia-h100-8"
+	fixed := &v1beta1.ClusterServingRuntime{
+		ObjectMeta: metav1.ObjectMeta{Name: "four-nodes"},
+		Spec: v1beta1.ServingRuntimeSpec{
+			AcceleratorRequirements: &v1beta1.AcceleratorRequirements{AcceleratorClasses: []string{class}},
+			SupportedModelFormats: []v1beta1.SupportedModelFormat{{
+				ModelFormat: &model.ModelFormat, AutoSelect: ptr(true), Priority: ptr(int32(10)),
+			}},
+			EngineConfig: &v1beta1.EngineSpec{
+				ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{Annotations: map[string]string{
+					constants.DeploymentMode:                  string(constants.MultiNode),
+					constants.RuntimeSupportedNodesPerReplica: "4",
+				}},
+				Leader: &v1beta1.LeaderSpec{},
+				Worker: &v1beta1.WorkerSpec{Size: ptr(3)},
+			},
+		},
+	}
+	service := &v1beta1.InferenceService{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}}
+	service.Spec.AcceleratorSelector = &v1beta1.AcceleratorSelector{AcceleratorClass: ptr(class)}
+	service.Spec.Engine = &v1beta1.EngineSpec{
+		ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{
+			Annotations: map[string]string{constants.DeploymentMode: string(constants.MultiNode)},
+			MinReplicas: ptr(2),
+		},
+		Leader: &v1beta1.LeaderSpec{},
+		Worker: &v1beta1.WorkerSpec{Size: ptr(1)},
+	}
+	ctx := t.Context()
+	selector := New(fakeclient.New(t, fakeclient.WithObjects(fixed)))
+
+	// Two replicas of two nodes each cannot serve a four-node replica.
+	_, err := selector.SelectRuntime(ctx, model, service)
+	var excluded *NoRuntimeFoundError
+	require.ErrorAs(t, err, &excluded)
+	require.ErrorContains(t, excluded.ExcludedRuntimes[fixed.Name], "2 nodes per replica")
+	require.ErrorContains(t, excluded.ExcludedRuntimes[fixed.Name], "4")
+	err = selector.ValidateRuntime(ctx, fixed.Name, model, service)
+	require.ErrorContains(t, err, "2 nodes per replica")
+	require.False(t, IsRuntimeCompatibilityError(err), "a named runtime must not turn a node mismatch into a format warning")
+
+	flexible := fixed.DeepCopy()
+	flexible.Name = "two-or-four-nodes"
+	flexible.Spec.EngineConfig.Annotations[constants.RuntimeSupportedNodesPerReplica] = "2,4"
+	flexible.Spec.SupportedModelFormats[0].Priority = ptr(int32(1))
+	selector = New(fakeclient.New(t, fakeclient.WithObjects(fixed, flexible)))
+	matches, err := selector.GetCompatibleRuntimes(ctx, model, service, service.Namespace)
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	require.Equal(t, flexible.Name, matches[0].Name)
+
+	service.Spec.Engine.Worker.Size = ptr(3)
+	selected, err := selector.SelectRuntime(ctx, model, service)
+	require.NoError(t, err)
+	require.Equal(t, fixed.Name, selected.Name)
+	require.NoError(t, selector.ValidateRuntime(ctx, fixed.Name, model, service))
+}
+
 func TestValidateModel(t *testing.T) {
 	fakeClient := fakeclient.New(t)
 	selector := New(fakeClient).(*defaultSelector)

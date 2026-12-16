@@ -124,9 +124,9 @@ type runtimeKind interface {
 }
 
 // admitRuntime runs the rules both runtime kinds share, in this order:
-// the scaling policy and its update ratchet, policy refs and the router
-// capacity endpoint (checked before the disabled-shortcut so a disabled
-// runtime cannot store them), the peer read, then for an enabled runtime
+// the scaling policy and its update ratchet, policy refs, the router
+// capacity endpoint and MultiNode constraints (checked even for a disabled
+// runtime), the peer read, then for an enabled runtime
 // the autoscaler shapes, the accelerator classes, the priorities inside the
 // spec and the priority ties with its peers.
 func admitRuntime(ctx context.Context, req admission.Request, kind runtimeKind, w runtimeWrite) admission.Response {
@@ -141,6 +141,9 @@ func admitRuntime(ctx context.Context, req admission.Request, kind runtimeKind, 
 		return admission.Denied(err.Error())
 	}
 	if err := validation.ValidateRuntimeRouterCapacityEndpoint(w.spec); err != nil {
+		return admission.Denied(err.Error())
+	}
+	if err := validation.ValidateRuntimeNodeCounts(w.spec, nil); err != nil {
 		return admission.Denied(err.Error())
 	}
 

@@ -1002,6 +1002,59 @@ func (s *runtimeLookupSpy) GetRuntime(_ context.Context, _, _, _ string) (*v1bet
 	return nil, false, errors.New("runtime lookup must not be called")
 }
 
+func TestMultiNodeRuntimeAdmission(t *testing.T) {
+	model := &v1beta1.ClusterBaseModel{
+		ObjectMeta: metav1.ObjectMeta{Name: "example"},
+		Spec:       v1beta1.BaseModelSpec{ModelFormat: v1beta1.ModelFormat{Name: "example"}},
+	}
+	rt := &v1beta1.ClusterServingRuntime{ObjectMeta: metav1.ObjectMeta{Name: "four-nodes"}}
+	rt.Spec.SupportedModelFormats = []v1beta1.SupportedModelFormat{{ModelFormat: &model.Spec.ModelFormat, AutoSelect: ptr.To(true)}}
+	rt.Spec.EngineConfig = &v1beta1.EngineSpec{
+		ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{Annotations: map[string]string{
+			constants.DeploymentMode:                  string(constants.MultiNode),
+			constants.RuntimeSupportedNodesPerReplica: "4",
+		}},
+		Leader: &v1beta1.LeaderSpec{},
+		Worker: &v1beta1.WorkerSpec{Size: ptr.To(3)},
+	}
+	c := fakeclient.New(t, fakeclient.WithObjects(model, rt))
+	validator := &InferenceServiceValidator{Client: c, RuntimeSelector: runtimeselector.New(c)}
+	t.Run("defer an explicit revision to its own topology", func(t *testing.T) {
+		service := &v1beta1.InferenceService{ObjectMeta: metav1.ObjectMeta{Name: "pinned", Namespace: "default"}}
+		service.Spec.Model = &v1beta1.ModelRef{Name: model.Name}
+		service.Spec.Runtime = &v1beta1.ServingRuntimeRef{Name: rt.Name, AutoSync: ptr.To(false), Revision: ptr.To("cr-four-nodes-deadbeef")}
+		service.Spec.Engine = &v1beta1.EngineSpec{Leader: &v1beta1.LeaderSpec{}, Worker: &v1beta1.WorkerSpec{Size: ptr.To(1)}}
+		_, err := validator.ValidateCreate(t.Context(), service)
+		require.NoError(t, err)
+	})
+	for _, tc := range []struct {
+		name    string
+		model   *v1beta1.ModelRef
+		runtime *v1beta1.ServingRuntimeRef
+	}{
+		{"automatic", &v1beta1.ModelRef{Name: model.Name}, nil},
+		{"named", &v1beta1.ModelRef{Name: model.Name}, &v1beta1.ServingRuntimeRef{Name: rt.Name}},
+		{"runtime only", nil, &v1beta1.ServingRuntimeRef{Name: rt.Name}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &v1beta1.InferenceService{ObjectMeta: metav1.ObjectMeta{Name: "example", Namespace: "default"}}
+			service.Spec.Model, service.Spec.Runtime = tc.model, tc.runtime
+			service.Spec.Engine = &v1beta1.EngineSpec{
+				ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{Annotations: map[string]string{
+					constants.DeploymentMode: string(constants.MultiNode),
+				}},
+				Leader: &v1beta1.LeaderSpec{},
+				Worker: &v1beta1.WorkerSpec{Size: ptr.To(1)},
+			}
+			_, err := validator.ValidateCreate(t.Context(), service)
+			require.ErrorContains(t, err, "2 nodes per replica")
+			service.Spec.Engine.Worker.Size = ptr.To(3)
+			_, err = validator.ValidateCreate(t.Context(), service)
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestInferenceService_RuntimeOnlyRuntimeState(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = v1beta1.AddToScheme(scheme)
