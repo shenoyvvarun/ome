@@ -1,0 +1,14 @@
+title: Supported node counts for MultiNode runtimes
+oep-number: "0036"
+authors:
+  - "@shenoyvvarun"
+status: provisional
+creation-date: 2026-12-16
+reviewers:
+  - TBD
+approvers:
+  - TBD
+see-also:
+  - "/oeps/0035-generic-runtimes"
+stage: alpha
+disable-supported: true
