@@ -16,6 +16,7 @@ import (
 	isvcutils "sigs.k8s.io/ome/pkg/controller/v1beta1/inferenceservice/utils"
 	"sigs.k8s.io/ome/pkg/runtimeselector"
 	"sigs.k8s.io/ome/pkg/specdefaults"
+	"sigs.k8s.io/ome/pkg/validation"
 )
 
 // Inputs are the service to render and the readers and selectors that
@@ -164,6 +165,11 @@ func Resolve(ctx context.Context, in Inputs) (*Resolved, error) {
 	}
 	if err := validateResolvedRuntimeEnabled(res.Runtime, res.RuntimeName, res.RuntimeIsCluster); err != nil {
 		return nil, err
+	}
+	// A pinned revision or a runtime-only service can bypass model matching.
+	// Check the minimum on the resolved revision before merging overrides.
+	if err := validation.ValidateMultiNodeWorkerSize(res.Runtime, service); err != nil {
+		return nil, &runtimeselector.RuntimeTopologyError{RuntimeName: res.RuntimeName, Reason: err.Error()}
 	}
 	specs, err := isvcutils.MergeRuntimeRoleSpecs(service, res.Runtime, in.Log)
 	if err != nil {

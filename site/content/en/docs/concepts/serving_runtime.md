@@ -278,6 +278,31 @@ For both `engineConfig` and `decoderConfig`, multi-node deployments are supporte
 | `worker.size`   | Number of worker pod instances                                    |
 | `worker.runner` | Container specification for worker nodes                          |
 
+##### Minimum workers per MultiNode replica
+
+For a MultiNode engine or decoder, the runtime's `worker.size` sets the
+default and minimum number of workers **per replica**. An InferenceService
+can omit the size to inherit it or request more workers. If the runtime
+omits the size, it imposes no minimum of its own.
+
+```yaml
+spec:
+  engineConfig:
+    annotations:
+      ome.io/deploymentMode: MultiNode
+    leader: {}
+    worker:
+      size: 3
+```
+
+This engine needs one leader and at least three workers. With eight GPUs
+per node, each replica needs at least 32 GPUs. Two 16-GPU replicas each
+have only one worker, so neither meets the minimum. A runtime with
+`worker.size: 1` can serve both group sizes.
+
+OME checks the engine and decoder independently. Automatic selection skips
+incompatible runtimes before ranking. The same minimum applies when the
+service names a runtime or pins a revision.
 
 >**Note:** `ClusterServingRuntime` support the use of template variables of the form `{{.Variable}}` inside the container spec. These should map to fields inside an
 InferenceService's [metadata object](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#ObjectMeta). The primary use of this is for passing in

@@ -26,6 +26,16 @@ func (e *RuntimeCompatibilityError) Unwrap() error {
 	return e.DetailedError
 }
 
+// RuntimeTopologyError is a hard requirement even for a named runtime.
+type RuntimeTopologyError struct {
+	RuntimeName string
+	Reason      string
+}
+
+func (e *RuntimeTopologyError) Error() string {
+	return fmt.Sprintf("runtime %s: %s", e.RuntimeName, e.Reason)
+}
+
 // NoRuntimeFoundError indicates that no compatible runtime was found for a model.
 type NoRuntimeFoundError struct {
 	ModelName          string

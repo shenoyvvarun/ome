@@ -98,6 +98,9 @@ type RuntimeScorer interface {
 
 2. **Filter Compatible Runtimes**
    - Skip disabled runtimes
+   - For each MultiNode engine and decoder, reject a requested `worker.size`
+     below the runtime's minimum per replica. Omitted sizes inherit the
+     runtime default. The minimum also applies to explicitly named runtimes.
    - Check accelerator class compatibility (if required)
    - Check model format compatibility
    - Verify model size is within supported range

@@ -745,6 +745,9 @@ func (v *InferenceServiceValidator) validateRuntimeOnlyAvailability(ctx context.
 			IsCluster:   isCluster,
 		}
 	}
+	if err := validation.ValidateMultiNodeWorkerSize(runtimeSpec, isvc); err != nil {
+		return &runtimeselector.RuntimeTopologyError{RuntimeName: runtimeRef.Name, Reason: err.Error()}
+	}
 	return nil
 }
 
@@ -759,6 +762,16 @@ func (v *InferenceServiceValidator) resolveModelAndRuntime(ctx context.Context, 
 
 	if isvc.Spec.Runtime != nil && isvc.Spec.Runtime.Name != "" {
 		if err := v.RuntimeSelector.ValidateRuntime(ctx, isvc.Spec.Runtime.Name, baseModel, isvc); err != nil {
+			if _, mismatch := err.(*runtimeselector.RuntimeTopologyError); mismatch {
+				// ValidateRuntime reads the live source. An existing pin can
+				// have a different topology, checked when Resolve reads it.
+				ref := isvc.Spec.Runtime
+				if ref.AutoSync != nil && !*ref.AutoSync &&
+					((ref.Revision != nil && *ref.Revision != "") || isvc.Status.PinnedRevisionName != "") {
+					return warnings, nil
+				}
+				return warnings, err
+			}
 			// The operator named this runtime explicitly, so OME should
 			// not block on the runtime's *declared* supportedModelFormats:
 			// a generic runtime (e.g. sglang) can serve many architectures

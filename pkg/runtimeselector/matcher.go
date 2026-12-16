@@ -26,16 +26,18 @@ func (m *DefaultRuntimeMatcher) GetCompatibilityDetails(runtime *v1beta1.Serving
 	return m.evaluate(runtime, model, isvc), nil
 }
 
-// evaluate is the one compatibility rule. The checks run in order and the
-// first failure ends the report: the runtime is enabled, it declares every
-// accelerator class the service asks for, its engine and decoder deployment
-// modes agree with the service's, one of its supported formats fits the
-// model, and the model's size lies in its size range.
+// evaluate reports the first failed check. The runtime must be enabled and
+// support the service's worker counts, accelerator classes and deployment
+// modes before the matcher checks the model's format and size.
 func (m *DefaultRuntimeMatcher) evaluate(runtime *v1beta1.ServingRuntimeSpec, model *v1beta1.BaseModelSpec, isvc *v1beta1.InferenceService) *CompatibilityReport {
 	report := &CompatibilityReport{IncompatibilityReasons: []string{}}
 
 	if runtime.IsDisabled() {
 		return report.incompatible(runtimeDisabled, "runtime is disabled")
+	}
+	// Check hard requirements before mismatches a named runtime may waive.
+	if err := validation.ValidateMultiNodeWorkerSize(runtime, isvc); err != nil {
+		return report.incompatible(workerSizeBelowMinimum, err.Error())
 	}
 	if !m.compareAcceleratorClass(runtime, isvc) {
 		return report.incompatible(acceleratorClassNotServed, "runtime does not support the required accelerator class")
@@ -67,16 +69,14 @@ func (r *CompatibilityReport) incompatible(check compatibilityCheck, reason stri
 	return r
 }
 
-// serviceRefusal is the typed error IsCompatible and ValidateRuntime return
-// when the runtime will not serve the service at all: a RuntimeDisabledError
-// for a disabled runtime, a RuntimeCompatibilityError for one that does not
-// declare the service's accelerator class or deployment mode. It is nil for
-// a compatible report and for a model the runtime's formats or size range
-// do not fit.
+// serviceRefusal distinguishes hard requirements from compatibility errors
+// that callers may treat as advisory for an explicitly named runtime.
 func (r *CompatibilityReport) serviceRefusal(runtimeName string, model *v1beta1.BaseModelSpec) error {
 	switch r.failedCheck {
 	case runtimeDisabled:
 		return &RuntimeDisabledError{RuntimeName: runtimeName}
+	case workerSizeBelowMinimum:
+		return &RuntimeTopologyError{RuntimeName: runtimeName, Reason: r.IncompatibilityReasons[0]}
 	case acceleratorClassNotServed, deploymentModeMismatch:
 		return &RuntimeCompatibilityError{
 			RuntimeName: runtimeName,
