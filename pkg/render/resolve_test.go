@@ -222,29 +222,37 @@ func TestResolveSuppliedRuntimeSkipsLookup(t *testing.T) {
 	}
 }
 
-func TestResolvePinnedRuntimeNodeCount(t *testing.T) {
+func TestResolvePinnedRuntimeWorkerMinimum(t *testing.T) {
 	f := newResolveFixture()
 	f.service.Spec.Engine.Leader = &v1beta1.LeaderSpec{}
 	f.service.Spec.Engine.Worker = &v1beta1.WorkerSpec{Size: ptr.To(1)}
 	in := f.inputs(t)
 	in.RuntimeName, in.Runtime = "pinned-a", f.runtime.Spec.DeepCopy()
 	in.Runtime.EngineConfig.Annotations = map[string]string{
-		constants.DeploymentMode:                  string(constants.MultiNode),
-		constants.RuntimeSupportedNodesPerReplica: "4",
+		constants.DeploymentMode: string(constants.MultiNode),
 	}
+	in.Runtime.EngineConfig.Leader = &v1beta1.LeaderSpec{}
 	in.Runtime.EngineConfig.Worker = &v1beta1.WorkerSpec{Size: ptr.To(3)}
 	_, err := Resolve(t.Context(), in)
 	var mismatch *runtimeselector.RuntimeTopologyError
 	if !errors.As(err, &mismatch) || mismatch.RuntimeName != in.RuntimeName {
-		t.Fatalf("expected a node count mismatch for the pinned revision, got %v", err)
+		t.Fatalf("expected a worker minimum error for the pinned revision, got %v", err)
 	}
-	f.service.Spec.Engine.Worker.Size = nil
-	resolved, err := Resolve(t.Context(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := EngineWorkerSize(resolved.Specs.Engine); got != 3 {
-		t.Fatalf("expected 3 inherited workers, got %d", got)
+	for _, tc := range []struct {
+		requested *int
+		want      int
+	}{
+		{nil, 3},       // Inherit the runtime minimum.
+		{ptr.To(5), 5}, // Preserve the larger service request.
+	} {
+		f.service.Spec.Engine.Worker.Size = tc.requested
+		resolved, err := Resolve(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := EngineWorkerSize(resolved.Specs.Engine); got != tc.want {
+			t.Fatalf("expected %d workers, got %d", tc.want, got)
+		}
 	}
 }
 

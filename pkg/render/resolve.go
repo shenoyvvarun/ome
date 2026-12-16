@@ -167,8 +167,8 @@ func Resolve(ctx context.Context, in Inputs) (*Resolved, error) {
 		return nil, err
 	}
 	// A pinned revision or a runtime-only service can bypass model matching.
-	// Check the actual runtime that supplies the worker defaults.
-	if err := validation.ValidateRuntimeNodeCounts(res.Runtime, service); err != nil {
+	// Check the minimum on the resolved revision before merging overrides.
+	if err := validation.ValidateMultiNodeWorkerSize(res.Runtime, service); err != nil {
 		return nil, &runtimeselector.RuntimeTopologyError{RuntimeName: res.RuntimeName, Reason: err.Error()}
 	}
 	specs, err := isvcutils.MergeRuntimeRoleSpecs(service, res.Runtime, in.Log)

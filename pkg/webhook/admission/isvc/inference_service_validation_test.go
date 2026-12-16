@@ -1011,8 +1011,7 @@ func TestMultiNodeRuntimeAdmission(t *testing.T) {
 	rt.Spec.SupportedModelFormats = []v1beta1.SupportedModelFormat{{ModelFormat: &model.Spec.ModelFormat, AutoSelect: ptr.To(true)}}
 	rt.Spec.EngineConfig = &v1beta1.EngineSpec{
 		ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{Annotations: map[string]string{
-			constants.DeploymentMode:                  string(constants.MultiNode),
-			constants.RuntimeSupportedNodesPerReplica: "4",
+			constants.DeploymentMode: string(constants.MultiNode),
 		}},
 		Leader: &v1beta1.LeaderSpec{},
 		Worker: &v1beta1.WorkerSpec{Size: ptr.To(3)},
@@ -1047,7 +1046,7 @@ func TestMultiNodeRuntimeAdmission(t *testing.T) {
 				Worker: &v1beta1.WorkerSpec{Size: ptr.To(1)},
 			}
 			_, err := validator.ValidateCreate(t.Context(), service)
-			require.ErrorContains(t, err, "2 nodes per replica")
+			require.ErrorContains(t, err, "requires at least 3 workers per replica")
 			service.Spec.Engine.Worker.Size = ptr.To(3)
 			_, err = validator.ValidateCreate(t.Context(), service)
 			require.NoError(t, err)

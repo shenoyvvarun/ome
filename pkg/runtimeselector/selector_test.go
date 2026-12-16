@@ -92,64 +92,92 @@ func TestAutomaticSelectionRespectsInheritanceDepth(t *testing.T) {
 	}
 }
 
-func TestMultiNodeRuntimeSelection(t *testing.T) {
-	model := &v1beta1.BaseModelSpec{ModelFormat: v1beta1.ModelFormat{Name: "example"}}
-	const class = "nvidia-h100-8"
-	fixed := &v1beta1.ClusterServingRuntime{
-		ObjectMeta: metav1.ObjectMeta{Name: "four-nodes"},
+func multiNodeH100Runtime(name, architecture string, minimum int) *v1beta1.ClusterServingRuntime {
+	return &v1beta1.ClusterServingRuntime{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: v1beta1.ServingRuntimeSpec{
-			AcceleratorRequirements: &v1beta1.AcceleratorRequirements{AcceleratorClasses: []string{class}},
+			AcceleratorRequirements: &v1beta1.AcceleratorRequirements{AcceleratorClasses: []string{"nvidia-h100-8"}},
 			SupportedModelFormats: []v1beta1.SupportedModelFormat{{
-				ModelFormat: &model.ModelFormat, AutoSelect: ptr(true), Priority: ptr(int32(10)),
+				ModelFormat:       &v1beta1.ModelFormat{Name: "safetensors"},
+				ModelArchitecture: ptr(architecture),
+				AutoSelect:        ptr(true),
+				Priority:          ptr(int32(10)),
 			}},
 			EngineConfig: &v1beta1.EngineSpec{
 				ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{Annotations: map[string]string{
-					constants.DeploymentMode:                  string(constants.MultiNode),
-					constants.RuntimeSupportedNodesPerReplica: "4",
+					constants.DeploymentMode: string(constants.MultiNode),
 				}},
 				Leader: &v1beta1.LeaderSpec{},
-				Worker: &v1beta1.WorkerSpec{Size: ptr(3)},
+				Worker: &v1beta1.WorkerSpec{Size: ptr(minimum)},
 			},
 		},
 	}
-	service := &v1beta1.InferenceService{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}}
-	service.Spec.AcceleratorSelector = &v1beta1.AcceleratorSelector{AcceleratorClass: ptr(class)}
-	service.Spec.Engine = &v1beta1.EngineSpec{
-		ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{
-			Annotations: map[string]string{constants.DeploymentMode: string(constants.MultiNode)},
-			MinReplicas: ptr(2),
-		},
-		Leader: &v1beta1.LeaderSpec{},
-		Worker: &v1beta1.WorkerSpec{Size: ptr(1)},
+}
+
+func TestMultiNodeRuntimeSelection(t *testing.T) {
+	kimi := multiNodeH100Runtime("kimi-k3-1-pro", "KimiK31ForConditionalGeneration", 3)
+	glm := multiNodeH100Runtime("glm-5-3", "GlmMoeDsaForCausalLM", 1)
+	selector := New(fakeclient.New(t, fakeclient.WithObjects(kimi, glm)))
+	for _, tc := range []struct {
+		name              string
+		rt                *v1beta1.ClusterServingRuntime
+		workers, replicas int
+		wantMatch         bool
+	}{
+		{"Kimi/H100_X16", kimi, 1, 1, false},
+		{"Kimi/H100_X16_two_replicas", kimi, 1, 2, false},
+		{"Kimi/H100_X32", kimi, 3, 1, true},
+		{"Kimi/above_minimum", kimi, 4, 1, true},
+		{"GLM/H100_X16", glm, 1, 1, true},
+		{"GLM/H100_X16_two_replicas", glm, 1, 2, true},
+		{"GLM/H100_X32", glm, 3, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			format := tc.rt.Spec.SupportedModelFormats[0]
+			model := &v1beta1.BaseModelSpec{ModelFormat: *format.ModelFormat, ModelArchitecture: format.ModelArchitecture}
+			service := &v1beta1.InferenceService{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}}
+			service.Spec.AcceleratorSelector = &v1beta1.AcceleratorSelector{AcceleratorClass: ptr("nvidia-h100-8")}
+			service.Spec.Engine = &v1beta1.EngineSpec{
+				ComponentExtensionSpec: v1beta1.ComponentExtensionSpec{
+					Annotations: map[string]string{constants.DeploymentMode: string(constants.MultiNode)},
+					MinReplicas: ptr(tc.replicas),
+					MaxReplicas: tc.replicas,
+				},
+				Leader: &v1beta1.LeaderSpec{},
+				Worker: &v1beta1.WorkerSpec{Size: ptr(tc.workers)},
+			}
+			selected, err := selector.SelectRuntime(ctx, model, service)
+			namedErr := selector.ValidateRuntime(ctx, tc.rt.Name, model, service)
+			if tc.wantMatch {
+				require.NoError(t, err)
+				require.Equal(t, tc.rt.Name, selected.Name)
+				require.NoError(t, namedErr)
+				return
+			}
+			var excluded *NoRuntimeFoundError
+			require.ErrorAs(t, err, &excluded)
+			require.ErrorContains(t, excluded.ExcludedRuntimes[tc.rt.Name], "requires at least 3 workers per replica")
+			require.ErrorContains(t, namedErr, "requires at least 3 workers per replica")
+			require.False(t, IsRuntimeCompatibilityError(namedErr), "a named runtime must enforce the minimum")
+		})
 	}
-	ctx := t.Context()
-	selector := New(fakeclient.New(t, fakeclient.WithObjects(fixed)))
 
-	// Two replicas of two nodes each cannot serve a four-node replica.
-	_, err := selector.SelectRuntime(ctx, model, service)
-	var excluded *NoRuntimeFoundError
-	require.ErrorAs(t, err, &excluded)
-	require.ErrorContains(t, excluded.ExcludedRuntimes[fixed.Name], "2 nodes per replica")
-	require.ErrorContains(t, excluded.ExcludedRuntimes[fixed.Name], "4")
-	err = selector.ValidateRuntime(ctx, fixed.Name, model, service)
-	require.ErrorContains(t, err, "2 nodes per replica")
-	require.False(t, IsRuntimeCompatibilityError(err), "a named runtime must not turn a node mismatch into a format warning")
-
-	flexible := fixed.DeepCopy()
-	flexible.Name = "two-or-four-nodes"
-	flexible.Spec.EngineConfig.Annotations[constants.RuntimeSupportedNodesPerReplica] = "2,4"
-	flexible.Spec.SupportedModelFormats[0].Priority = ptr(int32(1))
-	selector = New(fakeclient.New(t, fakeclient.WithObjects(fixed, flexible)))
-	matches, err := selector.GetCompatibleRuntimes(ctx, model, service, service.Namespace)
-	require.NoError(t, err)
-	require.Len(t, matches, 1)
-	require.Equal(t, flexible.Name, matches[0].Name)
-
-	service.Spec.Engine.Worker.Size = ptr(3)
-	selected, err := selector.SelectRuntime(ctx, model, service)
-	require.NoError(t, err)
-	require.Equal(t, fixed.Name, selected.Name)
-	require.NoError(t, selector.ValidateRuntime(ctx, fixed.Name, model, service))
+	t.Run("filter before ranking", func(t *testing.T) {
+		fallback := kimi.DeepCopy()
+		fallback.Name = "smaller-group"
+		fallback.Spec.EngineConfig.Worker.Size = ptr(1)
+		fallback.Spec.SupportedModelFormats[0].Priority = ptr(int32(1))
+		selector := New(fakeclient.New(t, fakeclient.WithObjects(kimi, fallback)))
+		format := kimi.Spec.SupportedModelFormats[0]
+		model := &v1beta1.BaseModelSpec{ModelFormat: *format.ModelFormat, ModelArchitecture: format.ModelArchitecture}
+		service := &v1beta1.InferenceService{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}}
+		service.Spec.Engine = &v1beta1.EngineSpec{Leader: &v1beta1.LeaderSpec{}, Worker: &v1beta1.WorkerSpec{Size: ptr(1)}}
+		matches, err := selector.GetCompatibleRuntimes(t.Context(), model, service, service.Namespace)
+		require.NoError(t, err)
+		require.Len(t, matches, 1)
+		require.Equal(t, fallback.Name, matches[0].Name)
+	})
 }
 
 func TestValidateModel(t *testing.T) {

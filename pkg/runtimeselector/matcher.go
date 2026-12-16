@@ -27,7 +27,7 @@ func (m *DefaultRuntimeMatcher) GetCompatibilityDetails(runtime *v1beta1.Serving
 }
 
 // evaluate reports the first failed check. The runtime must be enabled and
-// support the service's group sizes, accelerator classes and deployment
+// support the service's worker counts, accelerator classes and deployment
 // modes before the matcher checks the model's format and size.
 func (m *DefaultRuntimeMatcher) evaluate(runtime *v1beta1.ServingRuntimeSpec, model *v1beta1.BaseModelSpec, isvc *v1beta1.InferenceService) *CompatibilityReport {
 	report := &CompatibilityReport{IncompatibilityReasons: []string{}}
@@ -36,8 +36,8 @@ func (m *DefaultRuntimeMatcher) evaluate(runtime *v1beta1.ServingRuntimeSpec, mo
 		return report.incompatible(runtimeDisabled, "runtime is disabled")
 	}
 	// Check hard requirements before mismatches a named runtime may waive.
-	if err := validation.ValidateRuntimeNodeCounts(runtime, isvc); err != nil {
-		return report.incompatible(nodeCountMismatch, err.Error())
+	if err := validation.ValidateMultiNodeWorkerSize(runtime, isvc); err != nil {
+		return report.incompatible(workerSizeBelowMinimum, err.Error())
 	}
 	if !m.compareAcceleratorClass(runtime, isvc) {
 		return report.incompatible(acceleratorClassNotServed, "runtime does not support the required accelerator class")
@@ -75,7 +75,7 @@ func (r *CompatibilityReport) serviceRefusal(runtimeName string, model *v1beta1.
 	switch r.failedCheck {
 	case runtimeDisabled:
 		return &RuntimeDisabledError{RuntimeName: runtimeName}
-	case nodeCountMismatch:
+	case workerSizeBelowMinimum:
 		return &RuntimeTopologyError{RuntimeName: runtimeName, Reason: r.IncompatibilityReasons[0]}
 	case acceleratorClassNotServed, deploymentModeMismatch:
 		return &RuntimeCompatibilityError{

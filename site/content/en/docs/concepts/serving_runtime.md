@@ -278,35 +278,31 @@ For both `engineConfig` and `decoderConfig`, multi-node deployments are supporte
 | `worker.size`   | Number of worker pod instances                                    |
 | `worker.runner` | Container specification for worker nodes                          |
 
-##### Restricting the size of a MultiNode replica
+##### Minimum workers per MultiNode replica
 
-By default, an InferenceService can override the runtime's `worker.size`.
-If an engine supports only four nodes per replica, declare that limit on the
-runtime alongside the deployment mode.
+For a MultiNode engine or decoder, the runtime's `worker.size` sets the
+default and minimum number of workers **per replica**. An InferenceService
+can omit the size to inherit it or request more workers. If the runtime
+omits the size, it imposes no minimum of its own.
 
 ```yaml
 spec:
   engineConfig:
     annotations:
       ome.io/deploymentMode: MultiNode
-      runtime.ome.io/supported-nodes-per-replica: "4"
     leader: {}
     worker:
       size: 3
 ```
 
-OME counts one leader plus the workers in **one replica**. With eight GPUs
-per node, this example accepts three workers (32 GPUs) and rejects one worker
-(16 GPUs), even when the service requests two replicas. Automatic selection
-skips incompatible runtimes before ranking. Naming the runtime explicitly
-also enforces the limit.
+This engine needs one leader and at least three workers. With eight GPUs
+per node, each replica needs at least 32 GPUs. Two 16-GPU replicas each
+have only one worker, so neither meets the minimum. A runtime with
+`worker.size: 1` can serve both group sizes.
 
-Use `"2,4"` to allow either two or four nodes. Set the annotation separately
-on `decoderConfig` if a MultiNode decoder has its own limit. The service's
-`worker.size` takes precedence over the runtime default. For a constrained
-role, specify the size in one of those two places so OME can check it during
-selection, before operator defaults apply. Omit the annotation to keep the
-existing behavior.
+OME checks the engine and decoder independently. Automatic selection skips
+incompatible runtimes before ranking. The same minimum applies when the
+service names a runtime or pins a revision.
 
 >**Note:** `ClusterServingRuntime` support the use of template variables of the form `{{.Variable}}` inside the container spec. These should map to fields inside an
 InferenceService's [metadata object](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#ObjectMeta). The primary use of this is for passing in

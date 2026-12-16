@@ -745,7 +745,7 @@ func (v *InferenceServiceValidator) validateRuntimeOnlyAvailability(ctx context.
 			IsCluster:   isCluster,
 		}
 	}
-	if err := validation.ValidateRuntimeNodeCounts(runtimeSpec, isvc); err != nil {
+	if err := validation.ValidateMultiNodeWorkerSize(runtimeSpec, isvc); err != nil {
 		return &runtimeselector.RuntimeTopologyError{RuntimeName: runtimeRef.Name, Reason: err.Error()}
 	}
 	return nil

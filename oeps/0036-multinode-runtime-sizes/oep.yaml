@@ -1,4 +1,4 @@
-title: Supported node counts for MultiNode runtimes
+title: Minimum worker counts for MultiNode runtimes
 oep-number: "0036"
 authors:
   - "@shenoyvvarun"
@@ -11,4 +11,4 @@ approvers:
 see-also:
   - "/oeps/0035-generic-runtimes"
 stage: alpha
-disable-supported: true
+disable-supported: false

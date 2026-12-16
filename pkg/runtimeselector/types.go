@@ -142,7 +142,7 @@ type compatibilityCheck int
 
 const (
 	runtimeDisabled compatibilityCheck = iota + 1
-	nodeCountMismatch
+	workerSizeBelowMinimum
 	acceleratorClassNotServed
 	deploymentModeMismatch
 	modelFormatNotSupported

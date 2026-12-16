@@ -13,27 +13,9 @@ import (
 	"k8s.io/utils/ptr"
 
 	"sigs.k8s.io/ome/pkg/apis/ome/v1beta1"
-	"sigs.k8s.io/ome/pkg/constants"
 	"sigs.k8s.io/ome/pkg/utils/testing/fakeclient"
 	"sigs.k8s.io/ome/pkg/validation"
 )
-
-func TestMultiNodeRuntimeDeclaration(t *testing.T) {
-	for _, counts := range []string{"", "0", "-1", "4,", "2,not-a-count", "2147483648"} {
-		t.Run(counts, func(t *testing.T) {
-			g := gomega.NewWithT(t)
-			rt := clusterServingRuntime("test")
-			rt.Spec.EngineConfig = &v1beta1.EngineSpec{}
-			rt.Spec.EngineConfig.Annotations = map[string]string{
-				constants.DeploymentMode:                  string(constants.MultiNode),
-				constants.RuntimeSupportedNodesPerReplica: counts,
-			}
-			resp := newClusterServingRuntimeValidator(t).Handle(t.Context(), createReq(t, rt))
-			g.Expect(resp.Allowed).To(gomega.BeFalse())
-			g.Expect(resp.Result.Message).To(gomega.ContainSubstring(constants.RuntimeSupportedNodesPerReplica))
-		})
-	}
-}
 
 func TestAreModelSizeRangesEqual(t *testing.T) {
 	testcases := []struct {
